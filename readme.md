@@ -138,7 +138,7 @@ countElements('a');
 
 ## ESLint
 
-`select-dom/eslint-plugin` includes the `select-dom/prefer` rule, which autofixes `.querySelector()`, `.querySelectorAll()`, and `.closest()` calls to the matching `select-dom` helpers.
+`select-dom/eslint-plugin` includes the `select-dom/prefer` rule, which autofixes `.querySelector()`, `.querySelectorAll()`, and `.closest()` calls to the matching `select-dom` helpers, including `closestElement()` and `closestElementOptional()`.
 
 ```js
 import selectDom from 'select-dom/eslint-plugin';
