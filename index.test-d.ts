@@ -64,5 +64,9 @@ expectType<SVGGElement>(closestElement('g', document.body));
  */
 expectType<HTMLElement | undefined>(closestElementOptional('.wow', document.body));
 expectType<HTMLAnchorElement | undefined>(closestElementOptional('a.wow', document.body));
-expectType<HTMLElement>($closest('.wow', document.body));
-expectType<HTMLElement | undefined>($closestOptional('.wow', document.body));
+
+/**
+ * DEPRECATED CLOSEST ALIASES
+ */
+expectType<HTMLBaseElement>($closest('base', document.body));
+expectType<HTMLAnchorElement | undefined>($closestOptional('a.wow', document.body));
