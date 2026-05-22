@@ -1,5 +1,5 @@
 import {expectType} from 'tsd';
-import {$, $$, $optional, $$optional, elementExists, assertElementExists, lastElement, lastElementOptional, $closest, $closestOptional} from './index.js';
+import {$, $$, $optional, $$optional, elementExists, assertElementExists, lastElement, lastElementOptional, closestElement, closestElementOptional, $closest, $closestOptional} from './index.js';
 
 // `select-dom` defaults to HTMLElement where possible because it's the most common use case, even if technically this should not be HTMLElement.
 
@@ -54,13 +54,15 @@ expectType<HTMLAnchorElement | undefined>(lastElementOptional('a.wow'));
 /**
  * CLOSEST (throws if not found)
  */
-expectType<HTMLElement>($closest('.wow', document.body));
-expectType<HTMLAnchorElement>($closest('a.wow', document.body));
-expectType<HTMLBaseElement>($closest('base', document.body));
-expectType<SVGGElement>($closest('g', document.body));
+expectType<HTMLElement>(closestElement('.wow', document.body));
+expectType<HTMLAnchorElement>(closestElement('a.wow', document.body));
+expectType<HTMLBaseElement>(closestElement('base', document.body));
+expectType<SVGGElement>(closestElement('g', document.body));
 
 /**
  * CLOSEST OPTIONAL (returns undefined if not found)
  */
+expectType<HTMLElement | undefined>(closestElementOptional('.wow', document.body));
+expectType<HTMLAnchorElement | undefined>(closestElementOptional('a.wow', document.body));
+expectType<HTMLElement>($closest('.wow', document.body));
 expectType<HTMLElement | undefined>($closestOptional('.wow', document.body));
-expectType<HTMLAnchorElement | undefined>($closestOptional('a.wow', document.body));

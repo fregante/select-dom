@@ -22,8 +22,8 @@ import {
 	$optional,
 	$$optional,
 	lastElementOptional,
-	$closest,
-	$closestOptional,
+	closestElement,
+	closestElementOptional,
 } from 'select-dom';
 ```
 
@@ -85,22 +85,24 @@ lastElementOptional('.non-existent');
 // => undefined
 ```
 
-### `$closest`
-### `$closestOptional`
+### `closestElement`
+### `closestElementOptional`
 
-Like `element.closest(selector)`, except `baseElement` can be any `Node` including text nodes. `$closest` throws `ElementNotFoundError` if not found; `$closestOptional` returns `undefined`.
+Like `element.closest(selector)`, except `baseElement` can be any `Node` including text nodes. `closestElement` throws `ElementNotFoundError` if not found; `closestElementOptional` returns `undefined`.
+
+Deprecated aliases: `$closest` and `$closestOptional`.
 
 ```js
-$closest('button', event.target);
+closestElement('button', event.target);
 // => <button>
 
-$closest('button', button.firstChild); // text nodes are supported
+closestElement('button', button.firstChild); // text nodes are supported
 // => <button>
 
-$closest('.non-existent', element);
+closestElement('.non-existent', element);
 // throws ElementNotFoundError
 
-$closestOptional('.non-existent', element);
+closestElementOptional('.non-existent', element);
 // => undefined
 ```
 

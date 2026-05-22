@@ -222,15 +222,15 @@ function $$<Selected extends Element>(
  * @param baseElement The element to start searching from (text nodes are supported)
  * @return            The closest matching element (including self) found, if any
  */
-function $closestOptional<Selector extends string, Selected extends Element = ParseSelector<Selector, HTMLElement>>(
+function closestElementOptional<Selector extends string, Selected extends Element = ParseSelector<Selector, HTMLElement>>(
 	selectors: Selector | readonly Selector[],
 	baseElement?: Node
 ): Selected | undefined;
-function $closestOptional<Selected extends Element = HTMLElement>(
+function closestElementOptional<Selected extends Element = HTMLElement>(
 	selectors: string | readonly string[],
 	baseElement?: Node
 ): Selected | undefined;
-function $closestOptional<Selected extends Element>(
+function closestElementOptional<Selected extends Element>(
 	selectors: string | readonly string[],
 	baseElement?: Node,
 ): Selected | undefined {
@@ -247,15 +247,15 @@ function $closestOptional<Selected extends Element>(
  * @param baseElement The element to start searching from (text nodes are supported)
  * @return            The closest matching element (including self) found, or an error
  */
-function $closest<Selector extends string, Selected extends Element = ParseSelector<Selector, HTMLElement>>(
+function closestElement<Selector extends string, Selected extends Element = ParseSelector<Selector, HTMLElement>>(
 	selectors: Selector | readonly Selector[],
 	baseElement?: Node
 ): Selected;
-function $closest<Selected extends Element = HTMLElement>(
+function closestElement<Selected extends Element = HTMLElement>(
 	selectors: string | readonly string[],
 	baseElement?: Node
 ): Selected;
-function $closest<Selected extends Element>(
+function closestElement<Selected extends Element>(
 	selectors: string | readonly string[],
 	baseElement?: Node,
 ): Selected {
@@ -271,6 +271,12 @@ function $closest<Selected extends Element>(
 
 	throw new ElementNotFoundError(`Expected closest element not found: ${String(selectors)}`);
 }
+
+/** @deprecated Use `closestElement` instead. */
+const $closest = closestElement;
+
+/** @deprecated Use `closestElementOptional` instead. */
+const $closestOptional = closestElementOptional;
 
 /**
  * @param selectors      One or more CSS selectors separated by commas
@@ -306,13 +312,15 @@ function lastElement<Selected extends Element>(
 export {
 	$,
 	$$,
-	$closest,
+	closestElement,
 	lastElement,
 	$optional,
 	$$optional,
-	$closestOptional,
+	closestElementOptional,
 	lastElementOptional,
 	elementExists,
 	assertElementExists,
 	countElements,
+	$closest,
+	$closestOptional,
 };

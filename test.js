@@ -1,5 +1,5 @@
 import test from 'tape';
-import {$, $$, $optional, $closest, $closestOptional, lastElement, elementExists, assertElementExists, ElementNotFoundError} from './index.js';
+import {$, $$, $optional, closestElement, closestElementOptional, $closest, $closestOptional, lastElement, elementExists, assertElementExists, ElementNotFoundError} from './index.js';
 
 document.body.innerHTML = `
 	<ul>
@@ -141,61 +141,69 @@ test('counts elements', t => {
 	t.equal($$('ul li').length, 5);
 });
 
-test('$closest finds closest ancestor', t => {
+test('closestElement finds closest ancestor', t => {
 	t.plan(1);
 
 	const li = $('ul li');
-	t.equal($closest('ul', li), $('ul'));
+	t.equal(closestElement('ul', li), $('ul'));
 });
 
-test('$closest finds self', t => {
+test('closestElement finds self', t => {
 	t.plan(1);
 
 	const ul = $('ul');
-	t.equal($closest('ul', ul), ul);
+	t.equal(closestElement('ul', ul), ul);
 });
 
-test('$closest works with text node', t => {
+test('closestElement works with text node', t => {
 	t.plan(1);
 
 	const li = $('ul li');
-	t.equal($closest('ul', li.firstChild), $('ul'));
+	t.equal(closestElement('ul', li.firstChild), $('ul'));
 });
 
-test('$closest throws if not found', t => {
+test('closestElement throws if not found', t => {
 	t.plan(1);
 
-	t.throws(() => $closest('section', $('ul li')), error => error instanceof ElementNotFoundError);
+	t.throws(() => closestElement('section', $('ul li')), error => error instanceof ElementNotFoundError);
 });
 
-test('$closest throws with null base', t => {
+test('closestElement throws with null base', t => {
 	t.plan(1);
 
-	t.throws(() => $closest('ul', $optional('lololol')), error => error instanceof ElementNotFoundError);
+	t.throws(() => closestElement('ul', $optional('lololol')), error => error instanceof ElementNotFoundError);
 });
 
-test('$closestOptional finds closest ancestor', t => {
-	t.plan(1);
-
-	const li = $('ul li');
-	t.equal($closestOptional('ul', li), $('ul'));
-});
-
-test('$closestOptional works with text node', t => {
+test('closestElementOptional finds closest ancestor', t => {
 	t.plan(1);
 
 	const li = $('ul li');
-	t.equal($closestOptional('ul', li.firstChild), $('ul'));
+	t.equal(closestElementOptional('ul', li), $('ul'));
 });
 
-test('$closestOptional returns undefined if not found', t => {
+test('closestElementOptional works with text node', t => {
 	t.plan(1);
 
-	t.equal($closestOptional('section', $('ul li')), undefined);
+	const li = $('ul li');
+	t.equal(closestElementOptional('ul', li.firstChild), $('ul'));
 });
 
-test('$closestOptional returns undefined with null base', t => {
+test('closestElementOptional returns undefined if not found', t => {
 	t.plan(1);
 
-	t.equal($closestOptional('ul', $optional('lololol')), undefined);
+	t.equal(closestElementOptional('section', $('ul li')), undefined);
+});
+
+test('closestElementOptional returns undefined with null base', t => {
+	t.plan(1);
+
+	t.equal(closestElementOptional('ul', $optional('lololol')), undefined);
+});
+
+test('deprecated closest aliases still work', t => {
+	t.plan(2);
+
+	const li = $('ul li');
+	t.equal($closest('ul', li), $('ul'));
+	t.equal($closestOptional('section', li), undefined);
 });
