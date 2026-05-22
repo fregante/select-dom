@@ -22,8 +22,8 @@ import {
 	$optional,
 	$$optional,
 	lastElementOptional,
-	closestElement,
-	closestElementOptional,
+	$closest,
+	$closestOptional,
 } from 'select-dom';
 ```
 
@@ -87,24 +87,22 @@ lastElementOptional('.non-existent');
 // => undefined
 ```
 
-### `closestElement`
-### `closestElementOptional`
+### `$closest`
+### `$closestOptional`
 
-Like `element.closest(selector)`, except `baseElement` can be any `Node` including text nodes. `closestElement` throws `ElementNotFoundError` if not found; `closestElementOptional` returns `undefined`.
-
-Deprecated aliases: `$closest` and `$closestOptional`.
+Like `element.closest(selector)`, except `baseElement` can be any `Node` including text nodes. `$closest` throws `ElementNotFoundError` if not found; `$closestOptional` returns `undefined`.
 
 ```js
-closestElement('button', event.target);
+$closest('button', event.target);
 // => <button>
 
-closestElement('button', button.firstChild); // text nodes are supported
+$closest('button', button.firstChild); // text nodes are supported
 // => <button>
 
-closestElement('.non-existent', element);
+$closest('.non-existent', element);
 // throws ElementNotFoundError
 
-closestElementOptional('.non-existent', element);
+$closestOptional('.non-existent', element);
 // => undefined
 ```
 
@@ -138,7 +136,7 @@ countElements('a');
 
 ## ESLint
 
-`select-dom/eslint-plugin` includes the `select-dom/prefer` rule, which autofixes `.querySelector()`, `.querySelectorAll()`, and `.closest()` calls to the matching `select-dom` helpers, including `closestElement()` and `closestElementOptional()`.
+`select-dom/eslint-plugin` includes the `select-dom/prefer` rule, which autofixes `.querySelector()`, `.querySelectorAll()`, and `.closest()` calls to the matching `select-dom` helpers.
 
 ```js
 import selectDom from 'select-dom/eslint-plugin';
