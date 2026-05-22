@@ -247,7 +247,7 @@ const preferSelectDom = {
 
 			const parent = getParentSkippingChainExpression(node);
 			const isNonNull = parent?.type === AST_NODE_TYPES.TSNonNullExpression;
-			const replacement = isNonNull ? '$closest' : '$closestOptional';
+			const replacement = isNonNull ? 'closestElement' : 'closestElementOptional';
 			const methodReference = getMethodReference(sourceCode, replacement);
 			const nodeToReplace = isNonNull ? parent : node;
 

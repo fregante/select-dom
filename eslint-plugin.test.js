@@ -54,12 +54,12 @@ ruleTester.run('select-dom/prefer', selectDom.rules.prefer, {
 		{
 			code: 'button.closest(\'form\')!;',
 			errors: [{messageId: 'useSelectDom'}],
-			output: 'import {$closest} from \'select-dom\';\n$closest(\'form\', button);',
+			output: 'import {closestElement} from \'select-dom\';\nclosestElement(\'form\', button);',
 		},
 		{
-			code: 'import {$closestOptional} from \'select-dom\';\nbutton.closest(\'form\');',
+			code: 'import {closestElementOptional} from \'select-dom\';\nbutton.closest(\'form\');',
 			errors: [{messageId: 'useSelectDom'}],
-			output: 'import {$closestOptional} from \'select-dom\';\n$closestOptional(\'form\', button);',
+			output: 'import {closestElementOptional} from \'select-dom\';\nclosestElementOptional(\'form\', button);',
 		},
 	],
 });
