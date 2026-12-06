@@ -1,5 +1,5 @@
 import type {TSESLint, TSESTree} from '@typescript-eslint/utils';
-import {AST_NODE_TYPES} from '@typescript-eslint/utils';
+import {AST_NODE_TYPES, ASTUtils} from '@typescript-eslint/utils';
 
 export type PreferSelectDomRuleOptions = {
 	allowReadabilityExceptions?: boolean;
@@ -7,11 +7,15 @@ export type PreferSelectDomRuleOptions = {
 
 type MessageIds = 'useSelectDom';
 type Options = [PreferSelectDomRuleOptions?];
+type NoMisuseMessageIds = 'useElementExists' | 'unnecessaryOptionalChain';
 
 const querySelectorListener = 'CallExpression[callee.type=MemberExpression]:matches([callee.property.name=querySelector], [callee.property.name=querySelectorAll])';
 const closestListener = 'CallExpression[callee.type=MemberExpression][callee.property.name=closest]';
 
 const importSource = 'select-dom';
+
+// Functions that never return `undefined`, so `?.` on their result is pointless
+const nonOptionalMethods = new Set(['$', '$$', 'lastElement', 'closestElement', '$closest']);
 
 function getParentSkippingChainExpression(node: TSESTree.Node): TSESTree.Node | undefined {
 	if (node.parent?.type === AST_NODE_TYPES.ChainExpression) {
@@ -206,6 +210,48 @@ function getFixedOutput(
 	return applyTextEdits(sourceCode.text, edits);
 }
 
+function findVariable(sourceCode: TSESLint.SourceCode, node: TSESTree.Identifier) {
+	const scope = sourceCode.getScope?.(node);
+	return scope && ASTUtils.findVariable(scope, node);
+}
+
+function getSelectDomMethod(
+	sourceCode: TSESLint.SourceCode,
+	callee: TSESTree.Node,
+): string | undefined {
+	const isNamespaceCall = callee.type === AST_NODE_TYPES.MemberExpression
+		&& !callee.computed
+		&& callee.property.type === AST_NODE_TYPES.Identifier;
+	const identifier = isNamespaceCall ? callee.object : callee;
+	if (identifier.type !== AST_NODE_TYPES.Identifier) {
+		return;
+	}
+
+	const definition = findVariable(sourceCode, identifier)?.defs[0];
+	if (
+		definition?.parent?.type !== AST_NODE_TYPES.ImportDeclaration
+		|| definition.parent.source.value !== importSource
+	) {
+		return;
+	}
+
+	if (isNamespaceCall && definition.node.type === AST_NODE_TYPES.ImportNamespaceSpecifier) {
+		return (callee.property as TSESTree.Identifier).name;
+	}
+
+	if (!isNamespaceCall && definition.node.type === AST_NODE_TYPES.ImportSpecifier) {
+		return definition.node.imported.name;
+	}
+
+	return undefined;
+}
+
+function isGlobalBoolean(sourceCode: TSESLint.SourceCode, node: TSESTree.Node): boolean {
+	return node.type === AST_NODE_TYPES.Identifier
+		&& node.name === 'Boolean'
+		&& !findVariable(sourceCode, node)?.defs.length;
+}
+
 const preferSelectDom = {
 	meta: {
 		type: 'suggestion',
@@ -329,9 +375,78 @@ const preferSelectDom = {
 	},
 };
 
+const noMisuse = {
+	meta: {
+		type: 'suggestion',
+		fixable: 'code',
+		messages: {
+			useElementExists: 'Use select-dom\'s elementExists() instead of Boolean($optional())',
+			unnecessaryOptionalChain: '{{method}}() never returns undefined, use `{{replacement}}` instead of `?.`',
+		},
+		schema: [],
+	},
+	create(context: Readonly<TSESLint.RuleContext<NoMisuseMessageIds, never[]>>) {
+		const {sourceCode} = context;
+		const listeners: TSESLint.RuleListener = {};
+
+		listeners.CallExpression = node => {
+			const [argument, ...rest] = node.arguments;
+			if (
+				!argument
+				|| rest.length > 0
+				|| argument.type !== AST_NODE_TYPES.CallExpression
+				|| !isGlobalBoolean(sourceCode, node.callee)
+				|| getSelectDomMethod(sourceCode, argument.callee) !== '$optional'
+			) {
+				return;
+			}
+
+			context.report({
+				node,
+				messageId: 'useElementExists',
+				fix(fixer) {
+					const callArguments = argument.arguments.map(argument => sourceCode.getText(argument));
+					const output = getFixedOutput(
+						sourceCode,
+						node,
+						`${getMethodReference(sourceCode, 'elementExists')}(${callArguments.join(', ')})`,
+						'elementExists',
+					);
+
+					return output
+						? fixer.replaceTextRange([0, sourceCode.text.length], output)
+						: null;
+				},
+			});
+		};
+
+		listeners.MemberExpression = node => {
+			if (!node.optional || node.object.type !== AST_NODE_TYPES.CallExpression) {
+				return;
+			}
+
+			const method = getSelectDomMethod(sourceCode, node.object.callee);
+			const token = sourceCode.getTokenAfter(node.object, {filter: token => token.value === '?.'});
+			if (!method || !nonOptionalMethods.has(method) || !token) {
+				return;
+			}
+
+			context.report({
+				loc: token.loc,
+				messageId: 'unnecessaryOptionalChain',
+				data: {method, replacement: node.computed ? '[]' : '.'},
+				fix: fixer => fixer.replaceText(token, node.computed ? '' : '.'),
+			});
+		};
+
+		return listeners;
+	},
+};
+
 const plugin = {
 	rules: {
 		prefer: preferSelectDom,
+		'no-misuse': noMisuse,
 	},
 };
 

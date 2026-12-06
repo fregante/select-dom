@@ -172,6 +172,26 @@ export default [
 ];
 ```
 
+### `select-dom/no-misuse`
+
+Autofixes redundant or inefficient usage:
+
+- `Boolean($optional(selector))` → `elementExists(selector)`
+- `$(selector)?.foo` → `$(selector).foo` (also for `$$`, `lastElement`, `closestElement`, `$closest`, which never return `undefined`)
+
+```js
+export default [
+	{
+		plugins: {
+			'select-dom': selectDom,
+		},
+		rules: {
+			'select-dom/no-misuse': 'error',
+		},
+	},
+];
+```
+
 ## Related
 
 - [delegate-it](https://github.com/fregante/delegate-it) - DOM event delegation, in <1KB.
