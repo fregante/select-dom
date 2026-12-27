@@ -8,14 +8,42 @@ export type PreferSelectDomRuleOptions = {
 type MessageIds = 'useSelectDom';
 type Options = [PreferSelectDomRuleOptions?];
 type NoMisuseMessageIds = 'useElementExists' | 'unnecessaryOptionalChain';
+type PreferCountElementsMessageIds = 'useCountElements' | 'useElementExists';
+type PreferSingleElementMessageIds = 'useSingleElement';
+type NoDeadBranchMessageIds = 'deadBranch' | 'useOptional';
+type RecommendedConfig = {
+	plugins: Record<string, unknown>;
+	rules: Record<string, 'error'>;
+};
 
 const querySelectorListener = 'CallExpression[callee.type=MemberExpression]:matches([callee.property.name=querySelector], [callee.property.name=querySelectorAll])';
 const closestListener = 'CallExpression[callee.type=MemberExpression][callee.property.name=closest]';
 
 const importSource = 'select-dom';
 
+// Functions that throw if nothing is found, and their non-throwing counterparts
+const optionalCounterparts = new Map([
+	['$', '$optional'],
+	['$$', '$$optional'],
+	['lastElement', 'lastElementOptional'],
+	['closestElement', 'closestElementOptional'],
+	['$closest', '$closestOptional'],
+]);
+
 // Functions that never return `undefined`, so `?.` on their result is pointless
-const nonOptionalMethods = new Set(['$', '$$', 'lastElement', 'closestElement', '$closest']);
+const nonOptionalMethods = new Set([...optionalCounterparts.keys(), '$$optional']);
+
+// Whether `array.length <operator> <number>` checks that there's at least one item
+const lengthChecks = new Map([
+	['> 0', true],
+	['>= 1', true],
+	['!== 0', true],
+	['!= 0', true],
+	['=== 0', false],
+	['== 0', false],
+	['< 1', false],
+	['<= 0', false],
+]);
 
 function getParentSkippingChainExpression(node: TSESTree.Node): TSESTree.Node | undefined {
 	if (node.parent?.type === AST_NODE_TYPES.ChainExpression) {
@@ -252,6 +280,102 @@ function isGlobalBoolean(sourceCode: TSESLint.SourceCode, node: TSESTree.Node): 
 		&& !findVariable(sourceCode, node)?.defs.length;
 }
 
+function fixWith(
+	sourceCode: TSESLint.SourceCode,
+	node: TSESTree.Node,
+	replacementText: string,
+	method: string,
+) {
+	return (fixer: TSESLint.RuleFixer) => {
+		const output = getFixedOutput(sourceCode, node, replacementText, method);
+		return output
+			? fixer.replaceTextRange([0, sourceCode.text.length], output)
+			: null;
+	};
+}
+
+function getSelectDomCall(sourceCode: TSESLint.SourceCode, node: TSESTree.Node) {
+	if (node.type === AST_NODE_TYPES.CallExpression) {
+		const method = getSelectDomMethod(sourceCode, node.callee);
+		if (method) {
+			return {call: node, method};
+		}
+	}
+
+	return undefined;
+}
+
+function getArgumentsText(sourceCode: TSESLint.SourceCode, call: TSESTree.CallExpression): string {
+	return call.arguments.map(argument => sourceCode.getText(argument)).join(', ');
+}
+
+// `$$` and `$$optional` accept an array as base element, their single-element counterparts don't
+function hasArrayBase(call: TSESTree.CallExpression): boolean {
+	return call.arguments[1]?.type === AST_NODE_TYPES.ArrayExpression;
+}
+
+function getLengthCheck(node: TSESTree.MemberExpression) {
+	const {parent} = node;
+	if (
+		parent.type !== AST_NODE_TYPES.BinaryExpression
+		|| parent.left !== node
+		|| parent.right.type !== AST_NODE_TYPES.Literal
+		|| typeof parent.right.value !== 'number'
+	) {
+		return;
+	}
+
+	const exists = lengthChecks.get(`${parent.operator} ${parent.right.value}`);
+	return exists === undefined ? undefined : {node: parent, exists};
+}
+
+function isNullish(node: TSESTree.Node): boolean {
+	return (node.type === AST_NODE_TYPES.Identifier && node.name === 'undefined')
+		|| (node.type === AST_NODE_TYPES.Literal && node.raw === 'null');
+}
+
+// Whether the value is only used to check if it's truthy, or (optionally) nullish
+function isTestedForExistence(
+	sourceCode: TSESLint.SourceCode,
+	node: TSESTree.Node,
+	includeNullishChecks: boolean,
+): boolean {
+	const {parent} = node;
+	switch (parent?.type) {
+		case AST_NODE_TYPES.LogicalExpression: {
+			return parent.left === node;
+		}
+
+		case AST_NODE_TYPES.UnaryExpression: {
+			return parent.operator === '!';
+		}
+
+		case AST_NODE_TYPES.IfStatement:
+		case AST_NODE_TYPES.ConditionalExpression:
+		case AST_NODE_TYPES.WhileStatement:
+		case AST_NODE_TYPES.DoWhileStatement:
+		case AST_NODE_TYPES.ForStatement: {
+			return parent.test === node;
+		}
+
+		case AST_NODE_TYPES.CallExpression: {
+			return parent.arguments.length === 1
+				&& parent.arguments[0] === node
+				&& isGlobalBoolean(sourceCode, parent.callee);
+		}
+
+		case AST_NODE_TYPES.BinaryExpression: {
+			return includeNullishChecks
+				&& ['==', '===', '!=', '!=='].includes(parent.operator)
+				&& isNullish(parent.left === node ? parent.right : parent.left);
+		}
+
+		default: {
+			return false;
+		}
+	}
+}
+
 const preferSelectDom = {
 	meta: {
 		type: 'suggestion',
@@ -404,19 +528,12 @@ const noMisuse = {
 			context.report({
 				node,
 				messageId: 'useElementExists',
-				fix(fixer) {
-					const callArguments = argument.arguments.map(argument => sourceCode.getText(argument));
-					const output = getFixedOutput(
-						sourceCode,
-						node,
-						`${getMethodReference(sourceCode, 'elementExists')}(${callArguments.join(', ')})`,
-						'elementExists',
-					);
-
-					return output
-						? fixer.replaceTextRange([0, sourceCode.text.length], output)
-						: null;
-				},
+				fix: fixWith(
+					sourceCode,
+					node,
+					`${getMethodReference(sourceCode, 'elementExists')}(${getArgumentsText(sourceCode, argument)})`,
+					'elementExists',
+				),
 			});
 		};
 
@@ -443,11 +560,218 @@ const noMisuse = {
 	},
 };
 
-const plugin = {
-	rules: {
-		prefer: preferSelectDom,
-		'no-misuse': noMisuse,
+const preferCountElements = {
+	meta: {
+		type: 'suggestion',
+		fixable: 'code',
+		messages: {
+			useCountElements: 'Use select-dom\'s countElements() instead of $$optional().length',
+			useElementExists: 'Use select-dom\'s elementExists() instead of checking the length of $$optional()',
+		},
+		schema: [],
+	},
+	create(context: Readonly<TSESLint.RuleContext<PreferCountElementsMessageIds, never[]>>) {
+		const {sourceCode} = context;
+		const listeners: TSESLint.RuleListener = {};
+
+		listeners.MemberExpression = node => {
+			if (
+				node.computed
+				|| node.optional
+				|| node.property.type !== AST_NODE_TYPES.Identifier
+				|| node.property.name !== 'length'
+			) {
+				return;
+			}
+
+			const found = getSelectDomCall(sourceCode, node.object);
+			if (found?.method !== '$$optional' || hasArrayBase(found.call)) {
+				return;
+			}
+
+			const callArguments = getArgumentsText(sourceCode, found.call);
+			const check = getLengthCheck(node);
+			if (check) {
+				context.report({
+					node: check.node,
+					messageId: 'useElementExists',
+					fix: fixWith(
+						sourceCode,
+						check.node,
+						`${check.exists ? '' : '!'}${getMethodReference(sourceCode, 'elementExists')}(${callArguments})`,
+						'elementExists',
+					),
+				});
+				return;
+			}
+
+			context.report({
+				node,
+				messageId: 'useCountElements',
+				fix: fixWith(
+					sourceCode,
+					node,
+					`${getMethodReference(sourceCode, 'countElements')}(${callArguments})`,
+					'countElements',
+				),
+			});
+		};
+
+		return listeners;
 	},
 };
+
+const preferSingleElement = {
+	meta: {
+		type: 'suggestion',
+		fixable: 'code',
+		messages: {
+			useSingleElement: 'Use select-dom\'s {{replacement}}() instead of {{method}}(){{accessor}}',
+		},
+		schema: [],
+	},
+	create(context: Readonly<TSESLint.RuleContext<PreferSingleElementMessageIds, never[]>>) {
+		const {sourceCode} = context;
+		const listeners: TSESLint.RuleListener = {};
+
+		const check = (node: TSESTree.Node, object: TSESTree.Node, accessor: string, replacements: [string, string]) => {
+			const found = getSelectDomCall(sourceCode, object);
+			if (!found || hasArrayBase(found.call) || (found.method !== '$$' && found.method !== '$$optional')) {
+				return;
+			}
+
+			const replacement = replacements[found.method === '$$' ? 0 : 1];
+			// Keep the type arguments and arguments as they are
+			const callSuffix = sourceCode.text.slice(found.call.callee.range[1], found.call.range[1]);
+			context.report({
+				node,
+				messageId: 'useSingleElement',
+				data: {replacement, method: found.method, accessor},
+				fix: fixWith(sourceCode, node, `${getMethodReference(sourceCode, replacement)}${callSuffix}`, replacement),
+			});
+		};
+
+		listeners.MemberExpression = node => {
+			if (
+				node.computed
+				&& !node.optional
+				&& node.property.type === AST_NODE_TYPES.Literal
+				&& node.property.value === 0
+			) {
+				check(node, node.object, '[0]', ['$', '$optional']);
+			}
+		};
+
+		listeners.CallExpression = node => {
+			const {callee} = node;
+			const [argument] = node.arguments;
+			if (
+				node.arguments.length !== 1
+				|| node.optional
+				|| callee.type !== AST_NODE_TYPES.MemberExpression
+				|| callee.computed
+				|| callee.optional
+				|| callee.property.type !== AST_NODE_TYPES.Identifier
+				|| callee.property.name !== 'at'
+			) {
+				return;
+			}
+
+			if (argument?.type === AST_NODE_TYPES.Literal && argument.value === 0) {
+				check(node, callee.object, '.at(0)', ['$', '$optional']);
+			} else if (
+				argument?.type === AST_NODE_TYPES.UnaryExpression
+				&& argument.operator === '-'
+				&& argument.argument.type === AST_NODE_TYPES.Literal
+				&& argument.argument.value === 1
+			) {
+				check(node, callee.object, '.at(-1)', ['lastElement', 'lastElementOptional']);
+			}
+		};
+
+		return listeners;
+	},
+};
+
+const noDeadBranch = {
+	meta: {
+		type: 'suggestion',
+		hasSuggestions: true,
+		messages: {
+			deadBranch: '{{method}}() throws if nothing is found, so this check is pointless. Use {{replacement}}() if it can be missing',
+			useOptional: 'Use {{replacement}}()',
+		},
+		schema: [],
+	},
+	create(context: Readonly<TSESLint.RuleContext<NoDeadBranchMessageIds, never[]>>) {
+		const {sourceCode} = context;
+		const listeners: TSESLint.RuleListener = {};
+
+		const report = (call: TSESTree.CallExpression, method: string) => {
+			const replacement = optionalCounterparts.get(method);
+			if (!replacement) {
+				return;
+			}
+
+			context.report({
+				node: call,
+				messageId: 'deadBranch',
+				data: {method, replacement},
+				suggest: [{
+					messageId: 'useOptional',
+					data: {replacement},
+					fix: fixWith(sourceCode, call.callee, getMethodReference(sourceCode, replacement), replacement),
+				}],
+			});
+		};
+
+		listeners.CallExpression = node => {
+			const method = getSelectDomMethod(sourceCode, node.callee);
+			// `$$` is covered below, it returns an array which is always truthy
+			if (method && method !== '$$' && isTestedForExistence(sourceCode, node, true)) {
+				report(node, method);
+			}
+		};
+
+		listeners.MemberExpression = node => {
+			if (
+				node.computed
+				|| node.optional
+				|| node.property.type !== AST_NODE_TYPES.Identifier
+				|| node.property.name !== 'length'
+			) {
+				return;
+			}
+
+			const found = getSelectDomCall(sourceCode, node.object);
+			if (found?.method === '$$' && (getLengthCheck(node) !== undefined || isTestedForExistence(sourceCode, node, false))) {
+				report(found.call, found.method);
+			}
+		};
+
+		return listeners;
+	},
+};
+
+const rules = {
+	prefer: preferSelectDom,
+	'no-misuse': noMisuse,
+	'no-dead-branch': noDeadBranch,
+	'prefer-count-elements': preferCountElements,
+	'prefer-single-element': preferSingleElement,
+};
+
+const recommended: RecommendedConfig = {
+	plugins: {},
+	rules: Object.fromEntries(Object.keys(rules).map(name => [`select-dom/${name}`, 'error' as const])),
+};
+
+const plugin = {
+	rules,
+	configs: {recommended},
+};
+
+// The plugin must be the same object that users register, or ESLint refuses to merge the configs
+recommended.plugins['select-dom'] = plugin;
 
 export default plugin;
