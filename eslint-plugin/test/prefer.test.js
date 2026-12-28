@@ -1,19 +1,5 @@
-import {fileURLToPath} from 'node:url';
-import {describe, it} from 'node:test';
-import {RuleTester} from 'eslint';
-import selectDom from './eslint-plugin.js';
-
-RuleTester.describe = describe;
-RuleTester.it = it;
-RuleTester.itOnly = it.only;
-
-const ruleTester = new RuleTester({
-	parser: fileURLToPath(import.meta.resolve('@typescript-eslint/parser')),
-	parserOptions: {
-		ecmaVersion: 'latest',
-		sourceType: 'module',
-	},
-});
+import selectDom from 'select-dom/eslint-plugin';
+import {ruleTester} from './helpers.js';
 
 ruleTester.run('select-dom/prefer', selectDom.rules.prefer, {
 	valid: [

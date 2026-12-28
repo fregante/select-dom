@@ -4,6 +4,9 @@ index.js
 index.d.ts
 eslint-plugin.js
 eslint-plugin.d.ts
+eslint-plugin/**/*.js
+eslint-plugin/**/*.d.ts
+!eslint-plugin/test/**/*.js
 strict.js
 strict.d.ts
 *.map

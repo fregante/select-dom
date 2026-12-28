@@ -136,33 +136,24 @@ countElements('a');
 
 ## ESLint
 
-`select-dom/eslint-plugin` includes the `select-dom/prefer` rule, which autofixes `.querySelector()`, `.querySelectorAll()`, and `.closest()` calls to the matching `select-dom` helpers.
+`select-dom/eslint-plugin` ships a `recommended` config that enables all of its rules as errors. This is the recommended way to use it:
 
 ```js
 import selectDom from 'select-dom/eslint-plugin';
 
 export default [
-	{
-		plugins: {
-			'select-dom': selectDom,
-		},
-		rules: {
-			'select-dom/prefer': 'error',
-		},
-	},
+	selectDom.configs.recommended,
 ];
 ```
 
-By default, the rule reports all supported calls. To keep readability exceptions like `element.firstChild.querySelector(selector)`, enable `allowReadabilityExceptions`.
+Individual rules can still be configured on top of it, for example to keep readability exceptions like `element.firstChild.querySelector(selector)` in `prefer`:
 
 ```js
 import selectDom from 'select-dom/eslint-plugin';
 
 export default [
+	selectDom.configs.recommended,
 	{
-		plugins: {
-			'select-dom': selectDom,
-		},
 		rules: {
 			'select-dom/prefer': ['error', {
 				allowReadabilityExceptions: true,
@@ -171,6 +162,24 @@ export default [
 	},
 ];
 ```
+
+### Rules
+
+- `select-dom/prefer` (autofix): `.querySelector()`, `.querySelectorAll()` and `.closest()` → `$()`, `$$()` and `closestElement()`/`closestElementOptional()`. Accepts the `allowReadabilityExceptions` option shown above.
+- `select-dom/no-misuse` (autofix, some suggestions): reports usage that is redundant, inefficient or that can never work as intended:
+	- `Boolean($optional(selector))`, `!$optional(selector)` and `if ($optional(selector))` → `elementExists(selector)`
+	- `$$optional(selector).length` → `countElements(selector)`
+	- `$$optional(selector).length > 0` → `elementExists(selector)` (and the equivalent `=== 0`, `!== 0`, `>= 1`, `< 1` checks)
+	- `$$(selector)[0]` and `$$(selector).at(0)` → `$(selector)`
+	- `$$(selector).at(-1)` → `lastElement(selector)`
+	- Same for `$$optional` → `$optional`/`lastElementOptional`
+	- `$(selector)?.foo` → `$(selector).foo` (also for `$$`, `$$optional`, `lastElement`, `closestElement` and `$closest`, which never return `undefined`)
+	- `$(selector)!` → `$(selector)` (same functions as above)
+	- `$optional(selector)!` → `$(selector)` (also for `lastElementOptional`, `closestElementOptional` and `$closestOptional`)
+	- Checks that can never matter because the function throws instead of returning nothing, like `$(selector) ?? fallback`, `if (!$(selector))` or `$$(selector).length === 0`. It suggests the `$optional`/`$$optional` equivalents.
+- `select-dom/selector-format` (autofix):
+	- `$('.first-selector, .second-selector')` → `$(['.first-selector', '.second-selector'])`, so that each selector can have a comment. It only applies to strings of at least 20 characters, and ignores selectors that use `:has`, `:is` or `:not`.
+	- `$(['.selector'])` → `$('.selector')`. It doesn't autofix arrays that contain comments.
 
 ## Related
 
