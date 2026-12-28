@@ -65,7 +65,7 @@ ruleTester.run('select-dom/prefer', selectDom.rules.prefer, {
 	],
 });
 
-ruleTester.run('select-dom/no-misuse', selectDom.rules['no-misuse'], {
+ruleTester.run('select-dom/no-misuse (optional)', selectDom.rules['no-misuse'], {
 	valid: [
 		'import {$optional} from \'select-dom\';\nconst found = $optional(\'.item\');',
 		'import {$optional} from \'select-dom\';\n$optional(\'.item\')?.textContent;',
@@ -153,7 +153,7 @@ ruleTester.run('select-dom/no-misuse', selectDom.rules['no-misuse'], {
 	],
 });
 
-ruleTester.run('select-dom/prefer-count-elements', selectDom.rules['prefer-count-elements'], {
+ruleTester.run('select-dom/no-misuse (counting)', selectDom.rules['no-misuse'], {
 	valid: [
 		'import {$$optional} from \'select-dom\';\nconst items = $$optional(\'.item\');',
 		'import {$$} from \'select-dom\';\n$$(\'.item\').length;',
@@ -198,13 +198,13 @@ ruleTester.run('select-dom/prefer-count-elements', selectDom.rules['prefer-count
 			['<= 0', '!'],
 		].map(([check, negation]) => ({
 			code: `import {$$optional} from 'select-dom';\nif ($$optional('.item').length ${check}) {}`,
-			errors: [{messageId: 'useElementExists'}],
+			errors: [{messageId: 'useElementExistsForLength'}],
 			output: `import {$$optional, elementExists} from 'select-dom';\nif (${negation}elementExists('.item')) {}`,
 		})),
 	],
 });
 
-ruleTester.run('select-dom/prefer-single-element', selectDom.rules['prefer-single-element'], {
+ruleTester.run('select-dom/no-misuse (single element)', selectDom.rules['no-misuse'], {
 	valid: [
 		'import {$$} from \'select-dom\';\n$$(\'.item\')[1];',
 		'import {$$} from \'select-dom\';\n$$(\'.item\').at(1);',
@@ -264,17 +264,15 @@ const deadBranch = (code, replacement, output) => ({
 	output: null,
 });
 
-ruleTester.run('select-dom/no-dead-branch', selectDom.rules['no-dead-branch'], {
+ruleTester.run('select-dom/no-misuse (dead branch)', selectDom.rules['no-misuse'], {
 	valid: [
 		'import {$optional} from \'select-dom\';\n$optional(\'.item\') ?? fallback;',
-		'import {$optional} from \'select-dom\';\nif ($optional(\'.item\')) {}',
 		'import {$} from \'select-dom\';\nconst element = $(\'.item\');',
 		'import {$} from \'select-dom\';\n$(\'.item\').textContent || fallback;',
 		'import {$} from \'select-dom\';\nfoo($(\'.item\'));',
 		'import {$} from \'select-dom\';\n$(\'.item\') === element;',
 		'import {$$} from \'select-dom\';\nconst count = $$(\'.item\').length;',
 		'import {$$} from \'select-dom\';\n$$(\'.item\').length > 1;',
-		'import {$$optional} from \'select-dom\';\nif ($$optional(\'.item\').length) {}',
 		'$(\'.item\') ?? fallback;',
 		'$$(\'.item\').length === 0;',
 	],
@@ -303,7 +301,7 @@ ruleTester.run('select-dom/no-dead-branch', selectDom.rules['no-dead-branch'], {
 	],
 });
 
-ruleTester.run('select-dom/no-non-null-assertion', selectDom.rules['no-non-null-assertion'], {
+ruleTester.run('select-dom/no-misuse (non-null assertion)', selectDom.rules['no-misuse'], {
 	valid: [
 		'import {$} from \'select-dom\';\n$(\'.item\').id;',
 		'import {$optional} from \'select-dom\';\n$optional(\'.item\')?.id;',
@@ -361,7 +359,7 @@ ruleTester.run('select-dom/no-non-null-assertion', selectDom.rules['no-non-null-
 	],
 });
 
-ruleTester.run('select-dom/prefer-selector-array', selectDom.rules['prefer-selector-array'], {
+ruleTester.run('select-dom/selector-format', selectDom.rules['selector-format'], {
 	valid: [
 		'import {$} from \'select-dom\';\n$(\'.a, .b\');',
 		'import {$} from \'select-dom\';\n$(\'.long-selector-a .long-selector-b\');',
@@ -371,6 +369,12 @@ ruleTester.run('select-dom/prefer-selector-array', selectDom.rules['prefer-selec
 		'import {$} from \'select-dom\';\n$([\'.long-selector-a\', \'.long-selector-b\']);',
 		'$(\'.long-selector-a, .long-selector-b\');',
 		'import {$} from \'select-dom\';\nfoo(\'.long-selector-a, .long-selector-b\');',
+		'import {$} from \'select-dom\';\n$(\'.item\');',
+		'import {$} from \'select-dom\';\n$([\'.a\', \'.b\']);',
+		'import {$} from \'select-dom\';\n$([...selectors]);',
+		'import {$} from \'select-dom\';\n$([]);',
+		'$([\'.item\']);',
+		'import {$} from \'select-dom\';\nfoo([\'.item\']);',
 	],
 	invalid: [
 		{
@@ -398,19 +402,6 @@ ruleTester.run('select-dom/prefer-selector-array', selectDom.rules['prefer-selec
 			errors: [{messageId: 'useArray'}],
 			output: 'import * as selectDom from \'select-dom\';\nselectDom.elementExists([\'.long-selector-a\', \'.long-selector-b\']);',
 		},
-	],
-});
-
-ruleTester.run('select-dom/prefer-selector-string', selectDom.rules['prefer-selector-string'], {
-	valid: [
-		'import {$} from \'select-dom\';\n$(\'.item\');',
-		'import {$} from \'select-dom\';\n$([\'.a\', \'.b\']);',
-		'import {$} from \'select-dom\';\n$([...selectors]);',
-		'import {$} from \'select-dom\';\n$([]);',
-		'$([\'.item\']);',
-		'import {$} from \'select-dom\';\nfoo([\'.item\']);',
-	],
-	invalid: [
 		{
 			code: 'import {$} from \'select-dom\';\n$([\'.item\']);',
 			errors: [{messageId: 'useString'}],
@@ -441,12 +432,7 @@ describe('select-dom recommended config', () => {
 		assert.deepEqual(recommended.rules, {
 			'select-dom/prefer': 'error',
 			'select-dom/no-misuse': 'error',
-			'select-dom/no-dead-branch': 'error',
-			'select-dom/no-non-null-assertion': 'error',
-			'select-dom/prefer-selector-array': 'error',
-			'select-dom/prefer-selector-string': 'error',
-			'select-dom/prefer-count-elements': 'error',
-			'select-dom/prefer-single-element': 'error',
+			'select-dom/selector-format': 'error',
 		});
 	});
 });

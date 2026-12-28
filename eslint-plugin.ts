@@ -7,13 +7,17 @@ export type PreferSelectDomRuleOptions = {
 
 type MessageIds = 'useSelectDom';
 type Options = [PreferSelectDomRuleOptions?];
-type NoMisuseMessageIds = 'useElementExists' | 'unnecessaryOptionalChain';
-type PreferCountElementsMessageIds = 'useCountElements' | 'useElementExists';
-type PreferSingleElementMessageIds = 'useSingleElement';
-type NoDeadBranchMessageIds = 'deadBranch' | 'useOptional';
-type NoNonNullAssertionMessageIds = 'unnecessaryNonNull' | 'useThrowingMethod';
-type PreferSelectorArrayMessageIds = 'useArray';
-type PreferSelectorStringMessageIds = 'useString';
+type NoMisuseMessageIds =
+	| 'useElementExists'
+	| 'useElementExistsForLength'
+	| 'useCountElements'
+	| 'useSingleElement'
+	| 'unnecessaryOptionalChain'
+	| 'unnecessaryNonNull'
+	| 'useThrowingMethod'
+	| 'deadBranch'
+	| 'useOptional';
+type SelectorFormatMessageIds = 'useArray' | 'useString';
 type RecommendedConfig = {
 	plugins: Record<string, unknown>;
 	rules: Record<string, 'error'>;
@@ -380,6 +384,13 @@ function hasArrayBase(call: TSESTree.CallExpression): boolean {
 	return call.arguments[1]?.type === AST_NODE_TYPES.ArrayExpression;
 }
 
+function isLengthAccess(node: TSESTree.MemberExpression): boolean {
+	return !node.computed
+		&& !node.optional
+		&& node.property.type === AST_NODE_TYPES.Identifier
+		&& node.property.name === 'length';
+}
+
 function getLengthCheck(node: TSESTree.MemberExpression) {
 	const {parent} = node;
 	if (
@@ -563,11 +574,19 @@ const preferSelectDom = {
 
 const noMisuse = {
 	meta: {
-		type: 'suggestion',
+		type: 'problem',
 		fixable: 'code',
+		hasSuggestions: true,
 		messages: {
 			useElementExists: 'Use select-dom\'s elementExists() instead of checking the result of $optional()',
+			useElementExistsForLength: 'Use select-dom\'s elementExists() instead of checking the length of $$optional()',
+			useCountElements: 'Use select-dom\'s countElements() instead of $$optional().length',
+			useSingleElement: 'Use select-dom\'s {{replacement}}() instead of {{method}}(){{accessor}}',
 			unnecessaryOptionalChain: '{{method}}() never returns undefined, use `{{replacement}}` instead of `?.`',
+			unnecessaryNonNull: '{{method}}() never returns undefined, the non-null assertion is unnecessary',
+			useThrowingMethod: 'Use {{replacement}}() instead of asserting that the result of {{method}}() is not null',
+			deadBranch: '{{method}}() throws if nothing is found, so this check is pointless. Use {{replacement}}() if it can be missing',
+			useOptional: 'Use {{replacement}}()',
 		},
 		schema: [],
 	},
@@ -575,7 +594,8 @@ const noMisuse = {
 		const {sourceCode} = context;
 		const listeners: TSESLint.RuleListener = {};
 
-		listeners.CallExpression = node => {
+		// `Boolean($optional())`, `!$optional()` and `if ($optional())`
+		const checkElementExists = (node: TSESTree.CallExpression) => {
 			const [argument, ...rest] = node.arguments;
 			// `Boolean($optional())` is replaced as a whole, `if ($optional())` and `!$optional()` only replace the call
 			const call = argument?.type === AST_NODE_TYPES.CallExpression && rest.length === 0 && isGlobalBoolean(sourceCode, node.callee)
@@ -600,7 +620,8 @@ const noMisuse = {
 			});
 		};
 
-		listeners.MemberExpression = node => {
+		// `$()?.foo`
+		const checkOptionalChain = (node: TSESTree.MemberExpression) => {
 			if (!node.optional || node.object.type !== AST_NODE_TYPES.CallExpression) {
 				return;
 			}
@@ -619,36 +640,10 @@ const noMisuse = {
 			});
 		};
 
-		return listeners;
-	},
-};
-
-const preferCountElements = {
-	meta: {
-		type: 'suggestion',
-		fixable: 'code',
-		messages: {
-			useCountElements: 'Use select-dom\'s countElements() instead of $$optional().length',
-			useElementExists: 'Use select-dom\'s elementExists() instead of checking the length of $$optional()',
-		},
-		schema: [],
-	},
-	create(context: Readonly<TSESLint.RuleContext<PreferCountElementsMessageIds, never[]>>) {
-		const {sourceCode} = context;
-		const listeners: TSESLint.RuleListener = {};
-
-		listeners.MemberExpression = node => {
-			if (
-				node.computed
-				|| node.optional
-				|| node.property.type !== AST_NODE_TYPES.Identifier
-				|| node.property.name !== 'length'
-			) {
-				return;
-			}
-
+		// `$$optional().length` and `$$optional().length > 0`
+		const checkLength = (node: TSESTree.MemberExpression) => {
 			const found = getSelectDomCall(sourceCode, node.object);
-			if (found?.method !== '$$optional' || hasArrayBase(found.call)) {
+			if (!isLengthAccess(node) || found?.method !== '$$optional' || hasArrayBase(found.call)) {
 				return;
 			}
 
@@ -657,7 +652,7 @@ const preferCountElements = {
 			if (check) {
 				context.report({
 					node: check.node,
-					messageId: 'useElementExists',
+					messageId: 'useElementExistsForLength',
 					fix: fixWith(
 						sourceCode,
 						check.node,
@@ -680,24 +675,8 @@ const preferCountElements = {
 			});
 		};
 
-		return listeners;
-	},
-};
-
-const preferSingleElement = {
-	meta: {
-		type: 'suggestion',
-		fixable: 'code',
-		messages: {
-			useSingleElement: 'Use select-dom\'s {{replacement}}() instead of {{method}}(){{accessor}}',
-		},
-		schema: [],
-	},
-	create(context: Readonly<TSESLint.RuleContext<PreferSingleElementMessageIds, never[]>>) {
-		const {sourceCode} = context;
-		const listeners: TSESLint.RuleListener = {};
-
-		const check = (node: TSESTree.Node, object: TSESTree.Node, accessor: string, replacements: [string, string]) => {
+		// `$$()[0]`, `$$().at(0)` and `$$().at(-1)`
+		const checkSingleElement = (node: TSESTree.Node, object: TSESTree.Node, accessor: string, replacements: [string, string]) => {
 			const found = getSelectDomCall(sourceCode, object);
 			if (!found || hasArrayBase(found.call) || (found.method !== '$$' && found.method !== '$$optional')) {
 				return;
@@ -714,18 +693,18 @@ const preferSingleElement = {
 			});
 		};
 
-		listeners.MemberExpression = node => {
+		const checkFirstElement = (node: TSESTree.MemberExpression) => {
 			if (
 				node.computed
 				&& !node.optional
 				&& node.property.type === AST_NODE_TYPES.Literal
 				&& node.property.value === 0
 			) {
-				check(node, node.object, '[0]', ['$', '$optional']);
+				checkSingleElement(node, node.object, '[0]', ['$', '$optional']);
 			}
 		};
 
-		listeners.CallExpression = node => {
+		const checkAt = (node: TSESTree.CallExpression) => {
 			const {callee} = node;
 			const [argument] = node.arguments;
 			if (
@@ -741,36 +720,19 @@ const preferSingleElement = {
 			}
 
 			if (argument?.type === AST_NODE_TYPES.Literal && argument.value === 0) {
-				check(node, callee.object, '.at(0)', ['$', '$optional']);
+				checkSingleElement(node, callee.object, '.at(0)', ['$', '$optional']);
 			} else if (
 				argument?.type === AST_NODE_TYPES.UnaryExpression
 				&& argument.operator === '-'
 				&& argument.argument.type === AST_NODE_TYPES.Literal
 				&& argument.argument.value === 1
 			) {
-				check(node, callee.object, '.at(-1)', ['lastElement', 'lastElementOptional']);
+				checkSingleElement(node, callee.object, '.at(-1)', ['lastElement', 'lastElementOptional']);
 			}
 		};
 
-		return listeners;
-	},
-};
-
-const noDeadBranch = {
-	meta: {
-		type: 'suggestion',
-		hasSuggestions: true,
-		messages: {
-			deadBranch: '{{method}}() throws if nothing is found, so this check is pointless. Use {{replacement}}() if it can be missing',
-			useOptional: 'Use {{replacement}}()',
-		},
-		schema: [],
-	},
-	create(context: Readonly<TSESLint.RuleContext<NoDeadBranchMessageIds, never[]>>) {
-		const {sourceCode} = context;
-		const listeners: TSESLint.RuleListener = {};
-
-		const report = (call: TSESTree.CallExpression, method: string) => {
+		// `$() ?? fallback`, `if (!$())` and `$$().length === 0`
+		const reportDeadBranch = (call: TSESTree.CallExpression, method: string) => {
 			const replacement = optionalCounterparts.get(method);
 			if (!replacement) {
 				return;
@@ -788,49 +750,27 @@ const noDeadBranch = {
 			});
 		};
 
-		listeners.CallExpression = node => {
+		const checkDeadCall = (node: TSESTree.CallExpression) => {
 			const method = getSelectDomMethod(sourceCode, node.callee);
-			// `$$` is covered below, it returns an array which is always truthy
+			// `$$` is covered by `checkDeadLength`, it returns an array which is always truthy
 			if (method && method !== '$$' && isTestedForExistence(sourceCode, node, true)) {
-				report(node, method);
+				reportDeadBranch(node, method);
 			}
 		};
 
-		listeners.MemberExpression = node => {
-			if (
-				node.computed
-				|| node.optional
-				|| node.property.type !== AST_NODE_TYPES.Identifier
-				|| node.property.name !== 'length'
-			) {
-				return;
-			}
-
+		const checkDeadLength = (node: TSESTree.MemberExpression) => {
 			const found = getSelectDomCall(sourceCode, node.object);
-			if (found?.method === '$$' && (getLengthCheck(node) !== undefined || isTestedForExistence(sourceCode, node, false))) {
-				report(found.call, found.method);
+			if (
+				isLengthAccess(node)
+				&& found?.method === '$$'
+				&& (getLengthCheck(node) !== undefined || isTestedForExistence(sourceCode, node, false))
+			) {
+				reportDeadBranch(found.call, found.method);
 			}
 		};
 
-		return listeners;
-	},
-};
-
-const noNonNullAssertion = {
-	meta: {
-		type: 'suggestion',
-		fixable: 'code',
-		messages: {
-			unnecessaryNonNull: '{{method}}() never returns undefined, the non-null assertion is unnecessary',
-			useThrowingMethod: 'Use {{replacement}}() instead of asserting that the result of {{method}}() is not null',
-		},
-		schema: [],
-	},
-	create(context: Readonly<TSESLint.RuleContext<NoNonNullAssertionMessageIds, never[]>>) {
-		const {sourceCode} = context;
-		const listeners: TSESLint.RuleListener = {};
-
-		listeners.TSNonNullExpression = node => {
+		// `$()!` and `$optional()!`
+		const checkNonNull = (node: TSESTree.TSNonNullExpression) => {
 			const found = getSelectDomCall(sourceCode, node.expression);
 			if (!found) {
 				return;
@@ -859,27 +799,65 @@ const noNonNullAssertion = {
 			}
 		};
 
+		listeners.CallExpression = node => {
+			checkElementExists(node);
+			checkAt(node);
+			checkDeadCall(node);
+		};
+
+		listeners.MemberExpression = node => {
+			checkOptionalChain(node);
+			checkLength(node);
+			checkFirstElement(node);
+			checkDeadLength(node);
+		};
+
+		listeners.TSNonNullExpression = checkNonNull;
+
 		return listeners;
 	},
 };
 
-const preferSelectorArray = {
+const selectorFormat = {
 	meta: {
 		type: 'suggestion',
 		fixable: 'code',
 		messages: {
 			useArray: 'Instead of a single string, pass an array of selectors and add comments to each selector',
+			useString: 'Use a string instead of an array with a single selector',
 		},
 		schema: [],
 	},
-	create(context: Readonly<TSESLint.RuleContext<PreferSelectorArrayMessageIds, never[]>>) {
+	create(context: Readonly<TSESLint.RuleContext<SelectorFormatMessageIds, never[]>>) {
 		const {sourceCode} = context;
 		const listeners: TSESLint.RuleListener = {};
 
 		listeners.CallExpression = node => {
 			const [argument] = node.arguments;
+			const method = getSelectDomMethod(sourceCode, node.callee);
+			if (!argument || !method || !selectorMethods.has(method)) {
+				return;
+			}
+
+			if (argument.type === AST_NODE_TYPES.ArrayExpression) {
+				const [element, ...rest] = argument.elements;
+				if (!element || rest.length > 0 || element.type === AST_NODE_TYPES.SpreadElement) {
+					return;
+				}
+
+				context.report({
+					node: argument,
+					messageId: 'useString',
+					// Comments are the reason to use arrays, don't drop them
+					fix: sourceCode.getCommentsInside(argument).length > 0
+						? null
+						: fixer => fixer.replaceText(argument, sourceCode.getText(element)),
+				});
+				return;
+			}
+
 			if (
-				argument?.type !== AST_NODE_TYPES.Literal
+				argument.type !== AST_NODE_TYPES.Literal
 				|| typeof argument.value !== 'string'
 				|| argument.value.length < 20
 				|| /:has|:is|:not/.test(argument.value)
@@ -887,9 +865,8 @@ const preferSelectorArray = {
 				return;
 			}
 
-			const method = getSelectDomMethod(sourceCode, node.callee);
 			const selectors = splitSelectors(argument.value);
-			if (!method || !selectorMethods.has(method) || selectors.length < 2 || selectors.includes('')) {
+			if (selectors.length < 2 || selectors.includes('')) {
 				return;
 			}
 
@@ -906,54 +883,10 @@ const preferSelectorArray = {
 	},
 };
 
-const preferSelectorString = {
-	meta: {
-		type: 'suggestion',
-		fixable: 'code',
-		messages: {
-			useString: 'Use a string instead of an array with a single selector',
-		},
-		schema: [],
-	},
-	create(context: Readonly<TSESLint.RuleContext<PreferSelectorStringMessageIds, never[]>>) {
-		const {sourceCode} = context;
-		const listeners: TSESLint.RuleListener = {};
-
-		listeners.CallExpression = node => {
-			const [argument] = node.arguments;
-			if (argument?.type !== AST_NODE_TYPES.ArrayExpression || argument.elements.length !== 1) {
-				return;
-			}
-
-			const [element] = argument.elements;
-			const method = getSelectDomMethod(sourceCode, node.callee);
-			if (!element || element.type === AST_NODE_TYPES.SpreadElement || !method || !selectorMethods.has(method)) {
-				return;
-			}
-
-			context.report({
-				node: argument,
-				messageId: 'useString',
-				// Comments are the reason to use arrays, don't drop them
-				fix: sourceCode.getCommentsInside(argument).length > 0
-					? null
-					: fixer => fixer.replaceText(argument, sourceCode.getText(element)),
-			});
-		};
-
-		return listeners;
-	},
-};
-
 const rules = {
 	prefer: preferSelectDom,
 	'no-misuse': noMisuse,
-	'no-dead-branch': noDeadBranch,
-	'no-non-null-assertion': noNonNullAssertion,
-	'prefer-selector-array': preferSelectorArray,
-	'prefer-selector-string': preferSelectorString,
-	'prefer-count-elements': preferCountElements,
-	'prefer-single-element': preferSingleElement,
+	'selector-format': selectorFormat,
 };
 
 const recommended: RecommendedConfig = {
