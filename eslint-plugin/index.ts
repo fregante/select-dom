@@ -1,8 +1,8 @@
-import {preferSelectDom} from './eslint-plugin/rules/prefer.js';
-import {noMisuse} from './eslint-plugin/rules/no-misuse.js';
-import {selectorFormat} from './eslint-plugin/rules/selector-format.js';
+import {preferSelectDom} from './rules/prefer.js';
+import {noMisuse} from './rules/no-misuse.js';
+import {selectorFormat} from './rules/selector-format.js';
 
-export type {PreferSelectDomRuleOptions} from './eslint-plugin/rules/prefer.js';
+export type {PreferSelectDomRuleOptions} from './rules/prefer.js';
 
 type RecommendedConfig = {
 	plugins: Record<string, unknown>;
