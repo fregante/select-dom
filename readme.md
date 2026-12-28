@@ -167,8 +167,11 @@ export default [
 
 - `select-dom/prefer` (autofix): `.querySelector()`, `.querySelectorAll()` and `.closest()` → `$()`, `$$()` and `closestElement()`/`closestElementOptional()`. Accepts the `allowReadabilityExceptions` option shown above.
 - `select-dom/no-misuse` (autofix):
-	- `Boolean($optional(selector))` → `elementExists(selector)`
+	- `Boolean($optional(selector))`, `!$optional(selector)` and `if ($optional(selector))` → `elementExists(selector)`
 	- `$(selector)?.foo` → `$(selector).foo` (also for `$$`, `$$optional`, `lastElement`, `closestElement` and `$closest`, which never return `undefined`)
+- `select-dom/no-non-null-assertion` (autofix):
+	- `$(selector)!` → `$(selector)` (also for `$$`, `$$optional`, `lastElement`, `closestElement` and `$closest`, which never return `undefined`)
+	- `$optional(selector)!` → `$(selector)` (also for `lastElementOptional`, `closestElementOptional` and `$closestOptional`)
 - `select-dom/prefer-count-elements` (autofix):
 	- `$$optional(selector).length` → `countElements(selector)`
 	- `$$optional(selector).length > 0` → `elementExists(selector)` (and the equivalent `=== 0`, `!== 0`, `>= 1`, `< 1` checks)
@@ -176,6 +179,8 @@ export default [
 	- `$$(selector)[0]` and `$$(selector).at(0)` → `$(selector)`
 	- `$$(selector).at(-1)` → `lastElement(selector)`
 	- Same for `$$optional` → `$optional`/`lastElementOptional`
+- `select-dom/prefer-selector-array` (autofix): `$('.first-selector, .second-selector')` → `$(['.first-selector', '.second-selector'])`, so that each selector can have a comment. It only applies to strings of at least 20 characters, and ignores selectors that use `:has`, `:is` or `:not`.
+- `select-dom/prefer-selector-string` (autofix): `$(['.selector'])` → `$('.selector')`. It doesn't autofix arrays that contain comments.
 - `select-dom/no-dead-branch` (suggestion): reports checks that can never matter because the function throws instead of returning nothing, like `$(selector) ?? fallback`, `if (!$(selector))` or `$$(selector).length === 0`. It suggests the `$optional`/`$$optional` equivalents.
 
 ## Related

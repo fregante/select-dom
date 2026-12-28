@@ -11,6 +11,9 @@ type NoMisuseMessageIds = 'useElementExists' | 'unnecessaryOptionalChain';
 type PreferCountElementsMessageIds = 'useCountElements' | 'useElementExists';
 type PreferSingleElementMessageIds = 'useSingleElement';
 type NoDeadBranchMessageIds = 'deadBranch' | 'useOptional';
+type NoNonNullAssertionMessageIds = 'unnecessaryNonNull' | 'useThrowingMethod';
+type PreferSelectorArrayMessageIds = 'useArray';
+type PreferSelectorStringMessageIds = 'useString';
 type RecommendedConfig = {
 	plugins: Record<string, unknown>;
 	rules: Record<string, 'error'>;
@@ -29,6 +32,26 @@ const optionalCounterparts = new Map([
 	['closestElement', 'closestElementOptional'],
 	['$closest', '$closestOptional'],
 ]);
+
+// Functions that return `undefined` if nothing is found, and their throwing counterparts
+const throwingCounterparts = new Map([
+	['$optional', '$'],
+	['lastElementOptional', 'lastElement'],
+	['closestElementOptional', 'closestElement'],
+	['$closestOptional', '$closest'],
+]);
+
+// Functions that take selectors as first argument
+const selectorMethods = new Set([
+	...optionalCounterparts.keys(),
+	...optionalCounterparts.values(),
+	'elementExists',
+	'assertElementExists',
+	'countElements',
+]);
+
+// Splits a selector into strings, brackets, commas and everything else, without ever dropping a character
+const selectorTokens = /\\.|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[([)\],]|[^\\"'()[\],]+|[\s\S]/g;
 
 // Functions that never return `undefined`, so `?.` on their result is pointless
 const nonOptionalMethods = new Set([...optionalCounterparts.keys(), '$$optional']);
@@ -294,6 +317,49 @@ function fixWith(
 	};
 }
 
+// Only splits on commas that separate selectors, not the ones in `:where(a, b)` or `[title="a,b"]`
+function splitSelectors(selector: string): string[] {
+	const parts = [''];
+	let depth = 0;
+	for (const [token] of selector.matchAll(selectorTokens)) {
+		if (token === ',' && depth === 0) {
+			parts.push('');
+			continue;
+		}
+
+		if (token === '(' || token === '[') {
+			depth++;
+		} else if (token === ')' || token === ']') {
+			depth--;
+		}
+
+		parts[parts.length - 1] += token;
+	}
+
+	return parts.map(part => part.trim());
+}
+
+function quoteString(value: string, quote: string): string {
+	return quote + value.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`).replaceAll('\n', '\\n') + quote;
+}
+
+function isTestPosition(node: TSESTree.Node): boolean {
+	const {parent} = node;
+	switch (parent?.type) {
+		case AST_NODE_TYPES.IfStatement:
+		case AST_NODE_TYPES.ConditionalExpression:
+		case AST_NODE_TYPES.WhileStatement:
+		case AST_NODE_TYPES.DoWhileStatement:
+		case AST_NODE_TYPES.ForStatement: {
+			return parent.test === node;
+		}
+
+		default: {
+			return false;
+		}
+	}
+}
+
 function getSelectDomCall(sourceCode: TSESLint.SourceCode, node: TSESTree.Node) {
 	if (node.type === AST_NODE_TYPES.CallExpression) {
 		const method = getSelectDomMethod(sourceCode, node.callee);
@@ -340,6 +406,10 @@ function isTestedForExistence(
 	node: TSESTree.Node,
 	includeNullishChecks: boolean,
 ): boolean {
+	if (isTestPosition(node)) {
+		return true;
+	}
+
 	const {parent} = node;
 	switch (parent?.type) {
 		case AST_NODE_TYPES.LogicalExpression: {
@@ -348,14 +418,6 @@ function isTestedForExistence(
 
 		case AST_NODE_TYPES.UnaryExpression: {
 			return parent.operator === '!';
-		}
-
-		case AST_NODE_TYPES.IfStatement:
-		case AST_NODE_TYPES.ConditionalExpression:
-		case AST_NODE_TYPES.WhileStatement:
-		case AST_NODE_TYPES.DoWhileStatement:
-		case AST_NODE_TYPES.ForStatement: {
-			return parent.test === node;
 		}
 
 		case AST_NODE_TYPES.CallExpression: {
@@ -504,7 +566,7 @@ const noMisuse = {
 		type: 'suggestion',
 		fixable: 'code',
 		messages: {
-			useElementExists: 'Use select-dom\'s elementExists() instead of Boolean($optional())',
+			useElementExists: 'Use select-dom\'s elementExists() instead of checking the result of $optional()',
 			unnecessaryOptionalChain: '{{method}}() never returns undefined, use `{{replacement}}` instead of `?.`',
 		},
 		schema: [],
@@ -515,12 +577,13 @@ const noMisuse = {
 
 		listeners.CallExpression = node => {
 			const [argument, ...rest] = node.arguments;
+			// `Boolean($optional())` is replaced as a whole, `if ($optional())` and `!$optional()` only replace the call
+			const call = argument?.type === AST_NODE_TYPES.CallExpression && rest.length === 0 && isGlobalBoolean(sourceCode, node.callee)
+				? argument
+				: node;
 			if (
-				!argument
-				|| rest.length > 0
-				|| argument.type !== AST_NODE_TYPES.CallExpression
-				|| !isGlobalBoolean(sourceCode, node.callee)
-				|| getSelectDomMethod(sourceCode, argument.callee) !== '$optional'
+				getSelectDomMethod(sourceCode, call.callee) !== '$optional'
+				|| !(call !== node || isTestPosition(node) || (node.parent.type === AST_NODE_TYPES.UnaryExpression && node.parent.operator === '!'))
 			) {
 				return;
 			}
@@ -531,7 +594,7 @@ const noMisuse = {
 				fix: fixWith(
 					sourceCode,
 					node,
-					`${getMethodReference(sourceCode, 'elementExists')}(${getArgumentsText(sourceCode, argument)})`,
+					`${getMethodReference(sourceCode, 'elementExists')}(${getArgumentsText(sourceCode, call)})`,
 					'elementExists',
 				),
 			});
@@ -753,10 +816,142 @@ const noDeadBranch = {
 	},
 };
 
+const noNonNullAssertion = {
+	meta: {
+		type: 'suggestion',
+		fixable: 'code',
+		messages: {
+			unnecessaryNonNull: '{{method}}() never returns undefined, the non-null assertion is unnecessary',
+			useThrowingMethod: 'Use {{replacement}}() instead of asserting that the result of {{method}}() is not null',
+		},
+		schema: [],
+	},
+	create(context: Readonly<TSESLint.RuleContext<NoNonNullAssertionMessageIds, never[]>>) {
+		const {sourceCode} = context;
+		const listeners: TSESLint.RuleListener = {};
+
+		listeners.TSNonNullExpression = node => {
+			const found = getSelectDomCall(sourceCode, node.expression);
+			if (!found) {
+				return;
+			}
+
+			const token = sourceCode.getLastToken(node);
+			if (nonOptionalMethods.has(found.method) && token) {
+				context.report({
+					node,
+					messageId: 'unnecessaryNonNull',
+					data: {method: found.method},
+					fix: fixer => fixer.remove(token),
+				});
+				return;
+			}
+
+			const replacement = throwingCounterparts.get(found.method);
+			if (replacement) {
+				const callSuffix = sourceCode.text.slice(found.call.callee.range[1], found.call.range[1]);
+				context.report({
+					node,
+					messageId: 'useThrowingMethod',
+					data: {method: found.method, replacement},
+					fix: fixWith(sourceCode, node, `${getMethodReference(sourceCode, replacement)}${callSuffix}`, replacement),
+				});
+			}
+		};
+
+		return listeners;
+	},
+};
+
+const preferSelectorArray = {
+	meta: {
+		type: 'suggestion',
+		fixable: 'code',
+		messages: {
+			useArray: 'Instead of a single string, pass an array of selectors and add comments to each selector',
+		},
+		schema: [],
+	},
+	create(context: Readonly<TSESLint.RuleContext<PreferSelectorArrayMessageIds, never[]>>) {
+		const {sourceCode} = context;
+		const listeners: TSESLint.RuleListener = {};
+
+		listeners.CallExpression = node => {
+			const [argument] = node.arguments;
+			if (
+				argument?.type !== AST_NODE_TYPES.Literal
+				|| typeof argument.value !== 'string'
+				|| argument.value.length < 20
+				|| /:has|:is|:not/.test(argument.value)
+			) {
+				return;
+			}
+
+			const method = getSelectDomMethod(sourceCode, node.callee);
+			const selectors = splitSelectors(argument.value);
+			if (!method || !selectorMethods.has(method) || selectors.length < 2 || selectors.includes('')) {
+				return;
+			}
+
+			// String literals always start with their quote
+			const quote = sourceCode.getText(argument).charAt(0);
+			context.report({
+				node: argument,
+				messageId: 'useArray',
+				fix: fixer => fixer.replaceText(argument, `[${selectors.map(selector => quoteString(selector, quote)).join(', ')}]`),
+			});
+		};
+
+		return listeners;
+	},
+};
+
+const preferSelectorString = {
+	meta: {
+		type: 'suggestion',
+		fixable: 'code',
+		messages: {
+			useString: 'Use a string instead of an array with a single selector',
+		},
+		schema: [],
+	},
+	create(context: Readonly<TSESLint.RuleContext<PreferSelectorStringMessageIds, never[]>>) {
+		const {sourceCode} = context;
+		const listeners: TSESLint.RuleListener = {};
+
+		listeners.CallExpression = node => {
+			const [argument] = node.arguments;
+			if (argument?.type !== AST_NODE_TYPES.ArrayExpression || argument.elements.length !== 1) {
+				return;
+			}
+
+			const [element] = argument.elements;
+			const method = getSelectDomMethod(sourceCode, node.callee);
+			if (!element || element.type === AST_NODE_TYPES.SpreadElement || !method || !selectorMethods.has(method)) {
+				return;
+			}
+
+			context.report({
+				node: argument,
+				messageId: 'useString',
+				// Comments are the reason to use arrays, don't drop them
+				fix: sourceCode.getCommentsInside(argument).length > 0
+					? null
+					: fixer => fixer.replaceText(argument, sourceCode.getText(element)),
+			});
+		};
+
+		return listeners;
+	},
+};
+
 const rules = {
 	prefer: preferSelectDom,
 	'no-misuse': noMisuse,
 	'no-dead-branch': noDeadBranch,
+	'no-non-null-assertion': noNonNullAssertion,
+	'prefer-selector-array': preferSelectorArray,
+	'prefer-selector-string': preferSelectorString,
 	'prefer-count-elements': preferCountElements,
 	'prefer-single-element': preferSingleElement,
 };

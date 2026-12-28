@@ -74,6 +74,10 @@ ruleTester.run('select-dom/no-misuse', selectDom.rules['no-misuse'], {
 		'$(\'.item\')?.textContent;',
 		'import {$optional} from \'select-dom\';\nconst Boolean = String;\nBoolean($optional(\'.item\'));',
 		'import {$optional} from \'select-dom\';\nfunction test($optional) {\n\treturn Boolean($optional(\'.item\'));\n}',
+		'import {$optional} from \'select-dom\';\nif ($optional(\'.item\')?.id) {}',
+		'import {$optional} from \'select-dom\';\nif ($optional(\'.item\') && other) {}',
+		'import {$optional} from \'select-dom\';\nconst element = $optional(\'.item\') ?? $optional(\'.other\');',
+		'if ($optional(\'.item\')) {}',
 	],
 	invalid: [
 		{
@@ -95,6 +99,26 @@ ruleTester.run('select-dom/no-misuse', selectDom.rules['no-misuse'], {
 			code: 'import {$optional as optional, elementExists as exists} from \'select-dom\';\nBoolean(optional(\'.item\'));',
 			errors: [{messageId: 'useElementExists'}],
 			output: 'import {$optional as optional, elementExists as exists} from \'select-dom\';\nexists(\'.item\');',
+		},
+		{
+			code: 'import {$optional} from \'select-dom\';\nif ($optional(\'.item\')) {}',
+			errors: [{messageId: 'useElementExists'}],
+			output: 'import {$optional, elementExists} from \'select-dom\';\nif (elementExists(\'.item\')) {}',
+		},
+		{
+			code: 'import {$optional} from \'select-dom\';\nif (!$optional(\'.item\')) {}',
+			errors: [{messageId: 'useElementExists'}],
+			output: 'import {$optional, elementExists} from \'select-dom\';\nif (!elementExists(\'.item\')) {}',
+		},
+		{
+			code: 'import {$optional} from \'select-dom\';\n$optional(\'.item\') ? 1 : 2;',
+			errors: [{messageId: 'useElementExists'}],
+			output: 'import {$optional, elementExists} from \'select-dom\';\nelementExists(\'.item\') ? 1 : 2;',
+		},
+		{
+			code: 'import {$optional} from \'select-dom\';\n!$optional(\'.item\', element);',
+			errors: [{messageId: 'useElementExists'}],
+			output: 'import {$optional, elementExists} from \'select-dom\';\n!elementExists(\'.item\', element);',
 		},
 		{
 			code: 'import {$} from \'select-dom\';\n$(\'.item\')?.textContent;',
@@ -279,6 +303,137 @@ ruleTester.run('select-dom/no-dead-branch', selectDom.rules['no-dead-branch'], {
 	],
 });
 
+ruleTester.run('select-dom/no-non-null-assertion', selectDom.rules['no-non-null-assertion'], {
+	valid: [
+		'import {$} from \'select-dom\';\n$(\'.item\').id;',
+		'import {$optional} from \'select-dom\';\n$optional(\'.item\')?.id;',
+		'import {$optional} from \'select-dom\';\nconst element = $optional(\'.item\');',
+		'import {$} from \'select-dom\';\nfoo()!.id;',
+		'$(\'.item\')!.id;',
+		'$optional(\'.item\')!.id;',
+	],
+	invalid: [
+		{
+			code: 'import {$} from \'select-dom\';\n$(\'.item\')!.id;',
+			errors: [{messageId: 'unnecessaryNonNull'}],
+			output: 'import {$} from \'select-dom\';\n$(\'.item\').id;',
+		},
+		{
+			code: 'import {lastElement} from \'select-dom\';\nlastElement(\'.item\')!.id;',
+			errors: [{messageId: 'unnecessaryNonNull'}],
+			output: 'import {lastElement} from \'select-dom\';\nlastElement(\'.item\').id;',
+		},
+		{
+			code: 'import {closestElement} from \'select-dom\';\nclosestElement(\'form\', button)!.id;',
+			errors: [{messageId: 'unnecessaryNonNull'}],
+			output: 'import {closestElement} from \'select-dom\';\nclosestElement(\'form\', button).id;',
+		},
+		{
+			code: 'import {$$optional} from \'select-dom\';\n$$optional(\'.item\')!.length;',
+			errors: [{messageId: 'unnecessaryNonNull'}],
+			output: 'import {$$optional} from \'select-dom\';\n$$optional(\'.item\').length;',
+		},
+		{
+			code: 'import {$optional} from \'select-dom\';\n$optional(\'.item\')!.id;',
+			errors: [{messageId: 'useThrowingMethod'}],
+			output: 'import {$optional, $} from \'select-dom\';\n$(\'.item\').id;',
+		},
+		{
+			code: 'import {$optional} from \'select-dom\';\n$optional<HTMLDivElement>(\'.item\', element)!.id;',
+			errors: [{messageId: 'useThrowingMethod'}],
+			output: 'import {$optional, $} from \'select-dom\';\n$<HTMLDivElement>(\'.item\', element).id;',
+		},
+		{
+			code: 'import {lastElementOptional} from \'select-dom\';\nlastElementOptional(\'.item\')!.id;',
+			errors: [{messageId: 'useThrowingMethod'}],
+			output: 'import {lastElementOptional, lastElement} from \'select-dom\';\nlastElement(\'.item\').id;',
+		},
+		{
+			code: 'import * as selectDom from \'select-dom\';\nselectDom.closestElementOptional(\'form\', button)!.id;',
+			errors: [{messageId: 'useThrowingMethod'}],
+			output: 'import * as selectDom from \'select-dom\';\nselectDom.closestElement(\'form\', button).id;',
+		},
+		{
+			code: 'import {$closestOptional, $closest as closest} from \'select-dom\';\n$closestOptional(\'form\', button)!.id;',
+			errors: [{messageId: 'useThrowingMethod'}],
+			output: 'import {$closestOptional, $closest as closest} from \'select-dom\';\nclosest(\'form\', button).id;',
+		},
+	],
+});
+
+ruleTester.run('select-dom/prefer-selector-array', selectDom.rules['prefer-selector-array'], {
+	valid: [
+		'import {$} from \'select-dom\';\n$(\'.a, .b\');',
+		'import {$} from \'select-dom\';\n$(\'.long-selector-a .long-selector-b\');',
+		'import {$} from \'select-dom\';\n$(\'.long-selector-a:not(.x), .long-selector-b\');',
+		'import {$} from \'select-dom\';\n$(\'[data-x="a,b,c,d,e,f,g,h,i,j,k"]\');',
+		'import {$} from \'select-dom\';\n$(\'.long-selector-a, \');',
+		'import {$} from \'select-dom\';\n$([\'.long-selector-a\', \'.long-selector-b\']);',
+		'$(\'.long-selector-a, .long-selector-b\');',
+		'import {$} from \'select-dom\';\nfoo(\'.long-selector-a, .long-selector-b\');',
+	],
+	invalid: [
+		{
+			code: 'import {$} from \'select-dom\';\n$(\'.long-selector-a, .long-selector-b\');',
+			errors: [{messageId: 'useArray'}],
+			output: 'import {$} from \'select-dom\';\n$([\'.long-selector-a\', \'.long-selector-b\']);',
+		},
+		{
+			code: 'import {$$optional} from \'select-dom\';\n$$optional(".long-selector-a,.long-selector-b , .c", element);',
+			errors: [{messageId: 'useArray'}],
+			output: 'import {$$optional} from \'select-dom\';\n$$optional([".long-selector-a", ".long-selector-b", ".c"], element);',
+		},
+		{
+			code: 'import {$} from \'select-dom\';\n$(\'[data-x="a,b"], .long-selector-b\');',
+			errors: [{messageId: 'useArray'}],
+			output: 'import {$} from \'select-dom\';\n$([\'[data-x="a,b"]\', \'.long-selector-b\']);',
+		},
+		{
+			code: 'import {$} from \'select-dom\';\n$(\'.long-selector-a, [title=\\\'a, b\\\']\');',
+			errors: [{messageId: 'useArray'}],
+			output: 'import {$} from \'select-dom\';\n$([\'.long-selector-a\', \'[title=\\\'a, b\\\']\']);',
+		},
+		{
+			code: 'import * as selectDom from \'select-dom\';\nselectDom.elementExists(\'.long-selector-a, .long-selector-b\');',
+			errors: [{messageId: 'useArray'}],
+			output: 'import * as selectDom from \'select-dom\';\nselectDom.elementExists([\'.long-selector-a\', \'.long-selector-b\']);',
+		},
+	],
+});
+
+ruleTester.run('select-dom/prefer-selector-string', selectDom.rules['prefer-selector-string'], {
+	valid: [
+		'import {$} from \'select-dom\';\n$(\'.item\');',
+		'import {$} from \'select-dom\';\n$([\'.a\', \'.b\']);',
+		'import {$} from \'select-dom\';\n$([...selectors]);',
+		'import {$} from \'select-dom\';\n$([]);',
+		'$([\'.item\']);',
+		'import {$} from \'select-dom\';\nfoo([\'.item\']);',
+	],
+	invalid: [
+		{
+			code: 'import {$} from \'select-dom\';\n$([\'.item\']);',
+			errors: [{messageId: 'useString'}],
+			output: 'import {$} from \'select-dom\';\n$(\'.item\');',
+		},
+		{
+			code: 'import {$$} from \'select-dom\';\n$$([\'.item\'], element);',
+			errors: [{messageId: 'useString'}],
+			output: 'import {$$} from \'select-dom\';\n$$(\'.item\', element);',
+		},
+		{
+			code: 'import {closestElement} from \'select-dom\';\nclosestElement([".item"], element);',
+			errors: [{messageId: 'useString'}],
+			output: 'import {closestElement} from \'select-dom\';\nclosestElement(".item", element);',
+		},
+		{
+			code: 'import {$} from \'select-dom\';\n$([\n\t// Comment\n\t\'.item\',\n]);',
+			errors: [{messageId: 'useString'}],
+			output: null,
+		},
+	],
+});
+
 describe('select-dom recommended config', () => {
 	it('enables every rule as an error', () => {
 		const {recommended} = selectDom.configs;
@@ -287,6 +442,9 @@ describe('select-dom recommended config', () => {
 			'select-dom/prefer': 'error',
 			'select-dom/no-misuse': 'error',
 			'select-dom/no-dead-branch': 'error',
+			'select-dom/no-non-null-assertion': 'error',
+			'select-dom/prefer-selector-array': 'error',
+			'select-dom/prefer-selector-string': 'error',
 			'select-dom/prefer-count-elements': 'error',
 			'select-dom/prefer-single-element': 'error',
 		});
