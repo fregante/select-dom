@@ -33,7 +33,9 @@
 		"index.js",
 		"index.d.ts",
 		"eslint-plugin.js",
-		"eslint-plugin.d.ts"
+		"eslint-plugin.d.ts",
+		"eslint-plugin/**/*.js",
+		"eslint-plugin/**/*.d.ts"
 	],
 	"scripts": {
 		"build": "tsc",
